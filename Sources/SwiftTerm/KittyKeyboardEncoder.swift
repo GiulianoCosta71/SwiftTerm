@@ -135,6 +135,36 @@ struct KittyKeyEvent {
     var composing: Bool = false
 }
 
+extension KittyKeyEvent {
+    /// Key code and shifted alternate for a text key pressed with Shift.
+    ///
+    /// The protocol reports the un-shifted key as the key code and the shifted
+    /// character as its alternate: Shift+7 on a German layout is `55:47`, not
+    /// `47:47`. AppKit only hands out the shifted character directly, so the
+    /// un-shifted one comes from translating the key code against the layout.
+    /// That translation is trusted only when applying Shift to it gives the
+    /// character the event reports. A synthesized event can carry a key code
+    /// that does not belong to its characters; then this returns nil and the
+    /// caller keeps the reported character.
+    ///
+    /// - Parameters:
+    ///   - reported: the character of the event with Shift applied
+    ///   - unshifted: the key code translated without modifiers
+    ///   - reshifted: the key code translated with Shift only
+    static func shiftedKeyIdentity(reported: UnicodeScalar,
+                                   unshifted: UnicodeScalar?,
+                                   reshifted: UnicodeScalar?) -> (key: UnicodeScalar, shifted: UnicodeScalar?)? {
+        guard let unshifted, let reshifted, reshifted == reported else {
+            return nil
+        }
+        if unshifted.value < 0x20 || (unshifted.value >= 0x7f && unshifted.value <= 0x9f) {
+            return nil
+        }
+        let key = String(unshifted).lowercased().unicodeScalars.first ?? unshifted
+        return (key, reported == key ? nil : reported)
+    }
+}
+
 struct KittyKeyboardEncoder {
     let flags: KittyKeyboardFlags
     let applicationCursor: Bool
@@ -209,7 +239,21 @@ struct KittyKeyboardEncoder {
                                            includeAlternates: wantsAlternates,
                                            includeLocks: true)
             case .unicode, .none:
-                return encodeCsiU(event: event,
+                var keyed = event
+                // Without associated text the application rebuilds a typed
+                // character from the key code and its shifted alternate. A
+                // base-layout key next to them names a different character on
+                // every non-US layout (Shift+ß is `223:63:45`), and parsers
+                // that read the last alternate as the shifted key print "-"
+                // instead of "?". The base-layout key serves shortcut
+                // matching, so it stays for unmodified keys and for
+                // combinations with Control, Alt or Super.
+                if !wantsText,
+                   !event.modifiers.isEmpty,
+                   !modifiersPreventText(event.modifiers) {
+                    keyed.baseLayoutKey = nil
+                }
+                return encodeCsiU(event: keyed,
                                   includeText: includeAssociatedText,
                                   includeAlternates: wantsAlternates,
                                   includeEventType: wantsEvents,

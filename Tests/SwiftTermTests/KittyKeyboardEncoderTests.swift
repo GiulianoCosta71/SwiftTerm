@@ -474,5 +474,127 @@ final class KittyKeyboardEncoderTests: XCTestCase {
                      flags: [.disambiguate],
                      expected: "\u{1b}[1;65A")
     }
+
+    // MARK: - Shifted keys on non-US layouts
+
+    private func scalar(_ string: String) -> UnicodeScalar {
+        string.unicodeScalars.first!
+    }
+
+    func testShiftedKeyIdentityUsesUnshiftedKeyOnGermanLayout() {
+        // Shift+7 types "/" on a German layout.
+        let identity = KittyKeyEvent.shiftedKeyIdentity(reported: scalar("/"),
+                                                        unshifted: scalar("7"),
+                                                        reshifted: scalar("/"))
+        XCTAssertEqual(identity?.key, scalar("7"))
+        XCTAssertEqual(identity?.shifted, scalar("/"))
+    }
+
+    func testShiftedKeyIdentityKeepsLettersAsBefore() {
+        let identity = KittyKeyEvent.shiftedKeyIdentity(reported: scalar("A"),
+                                                        unshifted: scalar("a"),
+                                                        reshifted: scalar("A"))
+        XCTAssertEqual(identity?.key, scalar("a"))
+        XCTAssertEqual(identity?.shifted, scalar("A"))
+    }
+
+    func testShiftedKeyIdentityOmitsShiftedKeyWhenShiftChangesNothing() {
+        let identity = KittyKeyEvent.shiftedKeyIdentity(reported: scalar(" "),
+                                                        unshifted: scalar(" "),
+                                                        reshifted: scalar(" "))
+        XCTAssertEqual(identity?.key, scalar(" "))
+        XCTAssertNil(identity?.shifted)
+    }
+
+    func testShiftedKeyIdentityRejectsKeyCodeThatDoesNotMatchTheEvent() {
+        // A synthesized event: the characters say "/", the key code says "a".
+        XCTAssertNil(KittyKeyEvent.shiftedKeyIdentity(reported: scalar("/"),
+                                                      unshifted: scalar("a"),
+                                                      reshifted: scalar("A")))
+        XCTAssertNil(KittyKeyEvent.shiftedKeyIdentity(reported: scalar("/"),
+                                                      unshifted: nil,
+                                                      reshifted: scalar("/")))
+        XCTAssertNil(KittyKeyEvent.shiftedKeyIdentity(reported: scalar("/"),
+                                                      unshifted: scalar("7"),
+                                                      reshifted: nil))
+        XCTAssertNil(KittyKeyEvent.shiftedKeyIdentity(reported: scalar("/"),
+                                                      unshifted: UnicodeScalar(0x1f),
+                                                      reshifted: scalar("/")))
+    }
+
+    func testGermanShiftSevenTypesSlashInEveryMode() {
+        let event = KittyKeyEvent(key: .unicode(55),
+                                  modifiers: [.shift],
+                                  eventType: .press,
+                                  text: "/",
+                                  shiftedKey: scalar("/"),
+                                  baseLayoutKey: nil)
+        assertEncode(event, flags: [.disambiguate], expected: "/")
+        assertEncode(event, flags: [.disambiguate, .reportAlternates], expected: "/")
+        assertEncode(event, flags: [.disambiguate, .reportEvents, .reportAlternates], expected: "/")
+        assertEncode(event,
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys],
+                     expected: "\u{1b}[55:47;2u")
+        assertEncode(event,
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys, .reportText],
+                     expected: "\u{1b}[55:47;2;47u")
+    }
+
+    func testTypedCharacterWithShiftOmitsBaseLayoutKeyWithoutAssociatedText() {
+        // Shift+ß types "?" on a German layout; the key sits where "-" is on
+        // a US keyboard.
+        let event = KittyKeyEvent(key: .unicode(223),
+                                  modifiers: [.shift],
+                                  eventType: .press,
+                                  text: "?",
+                                  shiftedKey: scalar("?"),
+                                  baseLayoutKey: scalar("-"))
+        assertEncode(event,
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys],
+                     expected: "\u{1b}[223:63;2u")
+        assertEncode(event,
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys, .reportText],
+                     expected: "\u{1b}[223:63:45;2;63u")
+    }
+
+    func testTypedCharacterWithCapsLockOmitsBaseLayoutKeyWithoutAssociatedText() {
+        // Caps Lock+ö types "Ö"; the key sits where ";" is on a US keyboard.
+        assertEncode(KittyKeyEvent(key: .unicode(246),
+                                   modifiers: [.capsLock],
+                                   eventType: .press,
+                                   text: "Ö",
+                                   shiftedKey: nil,
+                                   baseLayoutKey: scalar(";")),
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys],
+                     expected: "\u{1b}[246;65u")
+    }
+
+    func testBaseLayoutKeyStaysForUnmodifiedKeysAndShortcuts() {
+        let flags: KittyKeyboardFlags = [.disambiguate, .reportAlternates, .reportAllKeys]
+        assertEncode(KittyKeyEvent(key: .unicode(223),
+                                   modifiers: [],
+                                   eventType: .press,
+                                   text: "ß",
+                                   shiftedKey: nil,
+                                   baseLayoutKey: scalar("-")),
+                     flags: flags,
+                     expected: "\u{1b}[223::45u")
+        assertEncode(KittyKeyEvent(key: .unicode(223),
+                                   modifiers: [.ctrl],
+                                   eventType: .press,
+                                   text: nil,
+                                   shiftedKey: nil,
+                                   baseLayoutKey: scalar("-")),
+                     flags: flags,
+                     expected: "\u{1b}[223::45;5u")
+        assertEncode(KittyKeyEvent(key: .unicode(223),
+                                   modifiers: [.ctrl, .shift],
+                                   eventType: .press,
+                                   text: nil,
+                                   shiftedKey: scalar("?"),
+                                   baseLayoutKey: scalar("-")),
+                     flags: flags,
+                     expected: "\u{1b}[223:63:45;6u")
+    }
 }
 #endif
