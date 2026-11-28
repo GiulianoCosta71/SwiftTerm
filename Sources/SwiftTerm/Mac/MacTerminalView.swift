@@ -1983,25 +1983,21 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
               let scalar = chars.unicodeScalars.first else {
             return nil
         }
-        let hasShift = event.modifierFlags.contains(.shift)
-        let baseScalar: UnicodeScalar
-        let shiftedScalar: UnicodeScalar?
         // charactersIgnoringModifiers keeps Shift applied, so for Shift+7 on a
         // German layout it reads "/". The protocol wants the un-shifted key
-        // ("7") as the key code and "/" as its shifted alternate. Control
-        // combinations keep their previous encoding.
-        if hasShift,
-           !event.modifierFlags.contains(.control),
-           let identity = KittyKeyEvent.shiftedKeyIdentity(
-               reported: scalar,
-               unshifted: event.characters(byApplyingModifiers: [])?.unicodeScalars.first,
-               reshifted: event.characters(byApplyingModifiers: [.shift])?.unicodeScalars.first) {
-            baseScalar = identity.key
-            shiftedScalar = identity.shifted
-        } else {
-            baseScalar = String(scalar).lowercased().unicodeScalars.first ?? scalar
-            shiftedScalar = hasShift ? event.characters?.unicodeScalars.first : nil
-        }
+        // ("7") as the key code and "/" as its shifted alternate.
+        let hasShift = event.modifierFlags.contains(.shift)
+        let flags = terminal.keyboardEnhancementFlags
+        let identity = KittyKeyEvent.textKeyIdentity(
+            reported: scalar,
+            typed: event.characters?.unicodeScalars.first,
+            hasShift: hasShift,
+            hasControl: event.modifierFlags.contains(.control),
+            reportsShiftedKey: flags.contains(.reportAlternates) || flags.contains(.reportText),
+            unshifted: hasShift ? event.characters(byApplyingModifiers: [])?.unicodeScalars.first : nil,
+            reshifted: hasShift ? event.characters(byApplyingModifiers: [.shift])?.unicodeScalars.first : nil)
+        let baseScalar = identity.key
+        let shiftedScalar = identity.shifted
         let baseLayout = kittyBaseLayoutKey(from: event)
         let baseLayoutKey = baseLayout == baseScalar ? nil : baseLayout
         let modifiers = kittyModifiers(from: event, includeOption: optionAsMetaKey)

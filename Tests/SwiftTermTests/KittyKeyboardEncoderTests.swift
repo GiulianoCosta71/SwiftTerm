@@ -596,5 +596,115 @@ final class KittyKeyboardEncoderTests: XCTestCase {
                      flags: flags,
                      expected: "\u{1b}[223:63:45;6u")
     }
+
+    private func identity(reported: String,
+                          typed: String?,
+                          hasShift: Bool = true,
+                          hasControl: Bool = false,
+                          reportsShiftedKey: Bool = true,
+                          unshifted: String?,
+                          reshifted: String?) -> (key: UnicodeScalar, shifted: UnicodeScalar?) {
+        KittyKeyEvent.textKeyIdentity(reported: scalar(reported),
+                                      typed: typed.map(scalar),
+                                      hasShift: hasShift,
+                                      hasControl: hasControl,
+                                      reportsShiftedKey: reportsShiftedKey,
+                                      unshifted: unshifted.map(scalar),
+                                      reshifted: reshifted.map(scalar))
+    }
+
+    func testTextKeyIdentityReportsUnshiftedKeyWhenTheApplicationCanReadTheAlternate() {
+        let result = identity(reported: "/", typed: "/", unshifted: "7", reshifted: "/")
+        XCTAssertEqual(result.key, scalar("7"))
+        XCTAssertEqual(result.shifted, scalar("/"))
+    }
+
+    func testTextKeyIdentityKeepsReportedCharacterWithoutAlternatesOrText() {
+        // With report-all-keys alone the application has only the key code to
+        // rebuild the text from.
+        let result = identity(reported: "/", typed: "/", reportsShiftedKey: false,
+                              unshifted: "7", reshifted: "/")
+        XCTAssertEqual(result.key, scalar("/"))
+        XCTAssertEqual(result.shifted, scalar("/"))
+    }
+
+    func testTextKeyIdentityKeepsReportedCharacterWithControl() {
+        let result = identity(reported: "/", typed: "/", hasControl: true,
+                              unshifted: "7", reshifted: "/")
+        XCTAssertEqual(result.key, scalar("/"))
+        XCTAssertEqual(result.shifted, scalar("/"))
+    }
+
+    func testTextKeyIdentityFallsBackWhenTheKeyCodeDoesNotMatch() {
+        let result = identity(reported: "/", typed: "/", unshifted: "a", reshifted: "A")
+        XCTAssertEqual(result.key, scalar("/"))
+        XCTAssertEqual(result.shifted, scalar("/"))
+    }
+
+    func testTextKeyIdentityWithoutShiftHasNoAlternate() {
+        let result = identity(reported: "ß", typed: "ß", hasShift: false,
+                              unshifted: nil, reshifted: nil)
+        XCTAssertEqual(result.key, scalar("ß"))
+        XCTAssertNil(result.shifted)
+    }
+
+    func testFallbackIdentityStillTypesTheCharacterInReportAllKeys() {
+        // The key code did not match the event: the reported character stays
+        // the key, and no base-layout key contradicts it.
+        assertEncode(KittyKeyEvent(key: .unicode(47),
+                                   modifiers: [.shift],
+                                   eventType: .press,
+                                   text: "/",
+                                   shiftedKey: scalar("/"),
+                                   baseLayoutKey: scalar("7")),
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys],
+                     expected: "\u{1b}[47:47;2u")
+    }
+
+    func testReleaseOfTypedCharacterMatchesItsPress() {
+        let flags: KittyKeyboardFlags = [.disambiguate, .reportEvents, .reportAlternates, .reportAllKeys]
+        let press = KittyKeyEvent(key: .unicode(223),
+                                  modifiers: [.shift],
+                                  eventType: .press,
+                                  text: "?",
+                                  shiftedKey: scalar("?"),
+                                  baseLayoutKey: scalar("-"))
+        var release = press
+        release.eventType = .release
+        release.text = nil
+        assertEncode(press, flags: flags, expected: "\u{1b}[223:63;2u")
+        assertEncode(release, flags: flags, expected: "\u{1b}[223:63;2:3u")
+    }
+
+    func testShiftWithCapsLockOmitsBaseLayoutKeyWithoutAssociatedText() {
+        assertEncode(KittyKeyEvent(key: .unicode(246),
+                                   modifiers: [.shift, .capsLock],
+                                   eventType: .press,
+                                   text: "Ö",
+                                   shiftedKey: scalar("Ö"),
+                                   baseLayoutKey: scalar(";")),
+                     flags: [.disambiguate, .reportAlternates, .reportAllKeys],
+                     expected: "\u{1b}[246:214;66u")
+    }
+
+    func testBaseLayoutKeyStaysWithAltAndSuper() {
+        let flags: KittyKeyboardFlags = [.disambiguate, .reportAlternates, .reportAllKeys]
+        assertEncode(KittyKeyEvent(key: .unicode(223),
+                                   modifiers: [.alt, .shift],
+                                   eventType: .press,
+                                   text: nil,
+                                   shiftedKey: scalar("?"),
+                                   baseLayoutKey: scalar("-")),
+                     flags: flags,
+                     expected: "\u{1b}[223:63:45;4u")
+        assertEncode(KittyKeyEvent(key: .unicode(223),
+                                   modifiers: [.super, .shift],
+                                   eventType: .press,
+                                   text: nil,
+                                   shiftedKey: scalar("?"),
+                                   baseLayoutKey: scalar("-")),
+                     flags: flags,
+                     expected: "\u{1b}[223:63:45;10u")
+    }
 }
 #endif

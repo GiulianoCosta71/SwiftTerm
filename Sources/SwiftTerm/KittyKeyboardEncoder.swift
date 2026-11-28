@@ -163,6 +163,35 @@ extension KittyKeyEvent {
         let key = String(unshifted).lowercased().unicodeScalars.first ?? unshifted
         return (key, reported == key ? nil : reported)
     }
+
+    /// Key code and shifted alternate for a text key.
+    ///
+    /// The un-shifted key is reported only when the application can learn the
+    /// typed character from the event, that is when it asked for alternate
+    /// keys or for associated text. Without either it rebuilds the text from
+    /// the key code alone and would print "7" for Shift+7. Control
+    /// combinations keep the reported character as well.
+    ///
+    /// - Parameters:
+    ///   - reported: the character of the event with Shift applied
+    ///   - typed: the character the event produced with all modifiers
+    ///   - reportsShiftedKey: the application asked for alternate keys or text
+    ///   - unshifted: the key code translated without modifiers
+    ///   - reshifted: the key code translated with Shift only
+    static func textKeyIdentity(reported: UnicodeScalar,
+                                typed: UnicodeScalar?,
+                                hasShift: Bool,
+                                hasControl: Bool,
+                                reportsShiftedKey: Bool,
+                                unshifted: UnicodeScalar?,
+                                reshifted: UnicodeScalar?) -> (key: UnicodeScalar, shifted: UnicodeScalar?) {
+        if hasShift, !hasControl, reportsShiftedKey,
+           let identity = shiftedKeyIdentity(reported: reported, unshifted: unshifted, reshifted: reshifted) {
+            return identity
+        }
+        let key = String(reported).lowercased().unicodeScalars.first ?? reported
+        return (key, hasShift ? typed : nil)
+    }
 }
 
 struct KittyKeyboardEncoder {
